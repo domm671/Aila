@@ -661,7 +661,14 @@ std::vector<std::string> Tokenizer::pretokenize(const std::string& text) const {
     std::vector<std::string> result;
     if (text.empty()) return result;
 
+    // Boundary probes also run inside punctuation runs. Skip the full token
+    // list unless this byte can start a registered token.
+    std::array<bool, 256> special_start{};
+    for (const auto& token : special_token_order_) {
+        if (!token.empty()) special_start[static_cast<unsigned char>(token.front())] = true;
+    }
     auto try_match_special = [&](size_t offset, std::string& matched) -> bool {
+        if (!special_start[static_cast<unsigned char>(text[offset])]) return false;
         for (const auto& token : special_token_order_) {
             if (offset + token.size() <= text.size() &&
                 text.compare(offset, token.size(), token) == 0) {
@@ -755,6 +762,7 @@ std::vector<std::string> Tokenizer::pretokenize(const std::string& text) const {
                     !is_digit_cp(next.cp) &&
                     !is_whitespace_cp(next.cp)) {
                     while (j < text.size()) {
+                        if (try_match_special(j, special)) break;
                         Utf8Char cp = decode_utf8_char(text, j);
                         if (is_whitespace_cp(cp.cp) || is_letter_or_mark_cp(cp.cp) || is_digit_cp(cp.cp)) {
                             break;
@@ -833,7 +841,8 @@ std::vector<std::string> Tokenizer::pretokenize(const std::string& text) const {
                 // character: keep the final character for the next branch
                 // (`[^\r\n\p{L}\p{N}]?[\p{L}\p{M}]+`,
                 // ` ?[^\s\p{L}\p{M}\p{N}]+` or standalone `\s+`).
-                if (last_ws > start) {
+                // Before an atomic token the entire run is trailing whitespace.
+                if (last_ws > start && !try_match_special(j, special)) {
                     result.push_back(text.substr(start, last_ws - start));
                     i = last_ws;
                     continue;

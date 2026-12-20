@@ -23,7 +23,7 @@ namespace {
 
 int current_pid() {
 #ifdef _WIN32
-    return current_pid();
+    return ::_getpid();
 #else
     return static_cast<int>(::getpid());
 #endif
@@ -134,6 +134,21 @@ int main() {
         check("encode(\"  a\") leaves final space for the word",
               spaces_letter == std::vector<int>{space, space, letter_a},
               ids_to_string(spaces_letter));
+
+        // A space-prefixed punctuation run must stop before an added token,
+        // without changing how the preceding whitespace or punctuation merges.
+        tokenizer.register_special_token("<|im_end|>", 12);
+        tokenizer.register_special_token("<tool_call>", 13);
+        const auto check_boundary = [&](const char* text, std::vector<int> expected) {
+            const auto ids = tokenizer.encode(text);
+            check(text, ids == expected, ids_to_string(ids));
+        };
+        check_boundary("a <|im_end|>", {letter_a, space, 12});
+        check_boundary("  <|im_end|>", {space2, 12});
+        check_boundary(" -<|im_end|>a", {space_dash, 12, letter_a});
+        check_boundary("   **<tool_call><|im_end|>", {space2, space, star2, 13, 12});
+        check_boundary("**<|im_end|>", {star2, 12});
+        check_boundary(" -**a", {space_dash, star2, letter_a});
 
         std::filesystem::remove_all(dir);
         dir.clear();
